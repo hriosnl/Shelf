@@ -145,9 +145,8 @@ final class ShelfViewController: NSViewController, NSDraggingSource {
 
     private func configureItemsArea() {
         scrollView.drawsBackground = false
-        scrollView.hasHorizontalScroller = true
+        scrollView.hasHorizontalScroller = false
         scrollView.hasVerticalScroller = false
-        scrollView.autohidesScrollers = true
         scrollView.borderType = .noBorder
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         itemsContainer.orientation = .horizontal
@@ -214,13 +213,12 @@ final class ShelfViewController: NSViewController, NSDraggingSource {
     }
 
     private func beginDraggingAllItems(from sourceView: ShelfItemView, event: NSEvent) {
-        guard let controller, !controller.items.isEmpty, let window = sourceView.window else { return }
+        guard let controller, !controller.items.isEmpty, sourceView.window != nil else { return }
 
         draggedItems = controller.items
         let urls = draggedItems.map(\.url)
 
-        let thumbnailInWindow = sourceView.convert(sourceView.thumbnailView.frame, to: nil)
-        let dragFrame = window.convertToScreen(thumbnailInWindow)
+        let dragFrame = dragFrame(for: sourceView, event: event, in: view)
         let dragImage = sourceView.dragImage
 
         let draggingItems: [NSDraggingItem] = urls.enumerated().map { index, url in
@@ -229,7 +227,48 @@ final class ShelfViewController: NSViewController, NSDraggingSource {
             return draggingItem
         }
 
-        sourceView.beginDraggingSession(with: draggingItems, event: event, source: self)
+        setDragVisualState(active: true, sourceView: sourceView)
+        NSCursor.closedHand.push()
+
+        view.beginDraggingSession(with: draggingItems, event: event, source: self)
+    }
+
+    private func dragFrame(for sourceView: ShelfItemView, event: NSEvent, in hostView: NSView) -> NSRect {
+        let thumbnailView = sourceView.thumbnailView
+        let size = thumbnailView.bounds.size
+        let mouseInHost = hostView.convert(event.locationInWindow, from: nil)
+
+        guard size.width > 0, size.height > 0 else {
+            return NSRect(
+                x: mouseInHost.x - 22,
+                y: mouseInHost.y - 22,
+                width: 44,
+                height: 44
+            )
+        }
+
+        let thumbInHost = thumbnailView.convert(thumbnailView.bounds, to: hostView)
+        let grabOffset = NSPoint(
+            x: mouseInHost.x - thumbInHost.origin.x,
+            y: mouseInHost.y - thumbInHost.origin.y
+        )
+
+        return NSRect(
+            x: mouseInHost.x - grabOffset.x,
+            y: mouseInHost.y - grabOffset.y,
+            width: size.width,
+            height: size.height
+        )
+    }
+
+    private func setDragVisualState(active: Bool, sourceView: ShelfItemView? = nil) {
+        for itemView in itemViews {
+            itemView.setDraggingHighlight(active, isSource: itemView === sourceView)
+        }
+    }
+
+    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+        setDragVisualState(active: true)
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
@@ -242,7 +281,11 @@ final class ShelfViewController: NSViewController, NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        defer { draggedItems.removeAll() }
+        defer {
+            setDragVisualState(active: false)
+            NSCursor.pop()
+            draggedItems.removeAll()
+        }
 
         guard operation != [], !draggedItems.isEmpty else { return }
 
@@ -525,12 +568,12 @@ final class ShelfItemView: NSView {
     var onBeginDrag: ((ShelfItemView, NSEvent) -> Void)?
 
     let thumbnailView = NSImageView()
-    private let nameLabel = NSTextField(labelWithString: "")
 
     init(item: ShelfItem) {
         self.item = item
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
+        toolTip = item.displayName
         configure()
         loadThumbnail()
     }
@@ -542,46 +585,53 @@ final class ShelfItemView: NSView {
     private func configure() {
         wantsLayer = true
         layer?.cornerRadius = 10
-        layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.25).cgColor
+        layer?.backgroundColor = Self.normalBackground
 
         thumbnailView.imageScaling = .scaleProportionallyUpOrDown
         thumbnailView.translatesAutoresizingMaskIntoConstraints = false
 
-        nameLabel.stringValue = item.displayName
-        nameLabel.font = .systemFont(ofSize: 10)
-        nameLabel.alignment = .center
-        nameLabel.lineBreakMode = .byTruncatingMiddle
-        nameLabel.maximumNumberOfLines = 1
-        nameLabel.translatesAutoresizingMaskIntoConstraints = false
-
         addSubview(thumbnailView)
-        addSubview(nameLabel)
 
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: ShelfItemRowView.cardWidth),
 
-            thumbnailView.topAnchor.constraint(equalTo: topAnchor, constant: 10),
             thumbnailView.centerXAnchor.constraint(equalTo: centerXAnchor),
-            thumbnailView.widthAnchor.constraint(equalToConstant: 44),
-            thumbnailView.heightAnchor.constraint(equalToConstant: 44),
-
-            nameLabel.topAnchor.constraint(equalTo: thumbnailView.bottomAnchor, constant: 4),
-            nameLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            nameLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            nameLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6)
+            thumbnailView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            thumbnailView.widthAnchor.constraint(equalToConstant: 52),
+            thumbnailView.heightAnchor.constraint(equalToConstant: 52)
         ])
     }
 
     private func loadThumbnail() {
-        ThumbnailLoader.thumbnail(for: item.url, size: CGSize(width: 44, height: 44)) { [weak self] image in
+        ThumbnailLoader.thumbnail(for: item.url, size: CGSize(width: 52, height: 52)) { [weak self] image in
             self?.thumbnailView.image = image
         }
     }
 
     var dragImage: NSImage? { thumbnailView.image }
 
+    private static let normalBackground = NSColor.quaternaryLabelColor.withAlphaComponent(0.25).cgColor
+
     private var dragStartPoint: NSPoint?
     private var didBeginDrag = false
+
+    func setDraggingHighlight(_ active: Bool, isSource: Bool = false) {
+        wantsLayer = true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.12
+            if active {
+                layer?.borderWidth = 2
+                layer?.borderColor = NSColor.controlAccentColor.cgColor
+                layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(isSource ? 0.24 : 0.14).cgColor
+                animator().alphaValue = isSource ? 1 : 0.82
+            } else {
+                layer?.borderWidth = 0
+                layer?.borderColor = nil
+                layer?.backgroundColor = Self.normalBackground
+                animator().alphaValue = 1
+            }
+        }
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         bounds.contains(point) ? self : nil
@@ -597,12 +647,18 @@ final class ShelfItemView: NSView {
         guard !didBeginDrag, let start = dragStartPoint else { return }
         let current = convert(event.locationInWindow, from: nil)
         let distance = hypot(current.x - start.x, current.y - start.y)
+        if distance > 2, distance <= 4 {
+            setDraggingHighlight(true, isSource: true)
+        }
         guard distance > 4 else { return }
         didBeginDrag = true
         onBeginDrag?(self, event)
     }
 
     override func mouseUp(with event: NSEvent) {
+        if !didBeginDrag {
+            setDraggingHighlight(false)
+        }
         dragStartPoint = nil
         didBeginDrag = false
     }
