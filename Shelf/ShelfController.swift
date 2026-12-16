@@ -121,7 +121,7 @@ final class ShelfController {
 
         let removedIDs = Set(removedItems.map(\.id))
         let stagedURLs = items.compactMap { removedIDs.contains($0.id) ? $0.url : nil }
-        TempFileStore.cleanup(stagedURLs)
+        TempFileStore.shared.cleanup(stagedURLs)
         items.removeAll { removedIDs.contains($0.id) }
         delegate?.shelfItemsDidChange()
         shelfViewController.reload(items: items)

@@ -1,42 +1,38 @@
 import Foundation
 
-let supportDirectory: URL = {
-    let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Shelf", isDirectory: true)
-    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    return url
-}()
+@main
+struct ShelfCLI {
+    static func main() {
+        let args = Array(CommandLine.arguments.dropFirst())
+        let values = Array(args.dropFirst())
+        let command: ShelfCommand
+        switch args.first {
+        case "toggle": command = .toggle
+        case "show": command = .show
+        case "hide": command = .hide
+        case "clear": command = .clear
+        case "status": command = .status
+        case "add" where !values.isEmpty: command = .add(values)
+        case "remove" where !values.isEmpty: command = .remove(values)
+        case "setMode" where values.count == 1:
+            guard let mode = TransferMode(rawValue: values[0]) else { usage() }
+            command = .setMode(mode)
+        default: usage()
+        }
 
-let commandURL = supportDirectory.appendingPathComponent("command.json")
-let statusURL = supportDirectory.appendingPathComponent("status.json")
-
-let args = Array(CommandLine.arguments.dropFirst())
-guard let action = args.first else {
-    fputs("Usage: shelfctl <toggle|show|hide|clear|add|remove|setMode|status> [paths...]\n", stderr)
-    exit(1)
-}
-
-var payload: [String: Any] = ["action": action]
-if action == "setMode" {
-    if let mode = args.dropFirst().first {
-        payload["mode"] = mode
+        do {
+            let reply = try ShelfMailbox().send(command)
+            if case .status = command {
+                print(String(decoding: reply, as: UTF8.self))
+            }
+        } catch {
+            fputs("shelfctl: \(error.localizedDescription)\n", stderr)
+            exit(1)
+        }
     }
-} else if args.count > 1 {
-    payload["paths"] = Array(args.dropFirst())
-}
 
-guard let data = try? JSONSerialization.data(withJSONObject: payload) else {
-    fputs("Failed to encode command\n", stderr)
-    exit(1)
-}
-
-try data.write(to: commandURL, options: .atomic)
-
-if action == "status" {
-    usleep(500_000)
-    if let statusData = try? Data(contentsOf: statusURL), let json = String(data: statusData, encoding: .utf8) {
-        print(json)
-    } else {
-        print("{\"itemCount\":0,\"items\":[]}")
+    private static func usage() -> Never {
+        fputs("Usage: shelfctl toggle|show|hide|clear|status|add <paths...>|remove <paths...>|setMode copy|move\n", stderr)
+        exit(2)
     }
 }

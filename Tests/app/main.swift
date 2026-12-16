@@ -7,6 +7,12 @@ let controller = ShelfController()
 let files = FileManager.default
 let work = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).standardizedFileURL
 precondition(work.lastPathComponent.hasPrefix("shelf-app."))
+if CommandLine.arguments.last == "--bridge" {
+    guard let bridge = TestBridge(controller: controller) else { fatalError("No isolated test bridge") }
+    withExtendedLifetime(bridge) { app.run() }
+    exit(0)
+}
+
 let first = work.appendingPathComponent("a.txt")
 let second = work.appendingPathComponent("b.txt")
 let later = work.appendingPathComponent("later.txt")

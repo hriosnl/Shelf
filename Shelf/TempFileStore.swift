@@ -1,6 +1,9 @@
 import AppKit
 
-enum TempFileStore {
+final class TempFileStore {
+    static let shared = TempFileStore(directory: FileManager.default.temporaryDirectory
+        .appendingPathComponent("Shelf", isDirectory: true))
+
     // A drag can move an image away and leave a different file at its old path.
     private struct ImageIdentity: Equatable {
         let device: dev_t
@@ -18,15 +21,14 @@ enum TempFileStore {
         }
     }
 
-    private static var createdImages: [String: ImageIdentity] = [:]
-    private static let directory: URL = {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Shelf", isDirectory: true)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
-    }()
+    private var createdImages: [String: ImageIdentity] = [:]
+    private let directory: URL
 
-    static func savePNG(data: Data, suggestedName: String) -> URL? {
+    init(directory: URL) {
+        self.directory = directory.standardizedFileURL
+    }
+
+    func savePNG(data: Data, suggestedName: String) -> URL? {
         let sanitized = suggestedName
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
@@ -34,6 +36,7 @@ enum TempFileStore {
         let url = directory.appendingPathComponent(fileName).standardizedFileURL
 
         do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try data.write(to: url, options: .withoutOverwriting)
             guard let identity = ImageIdentity(url.path) else { return nil }
             createdImages[url.path] = identity
@@ -43,7 +46,7 @@ enum TempFileStore {
         }
     }
 
-    static func saveImage(_ image: NSImage, suggestedName: String) -> URL? {
+    func saveImage(_ image: NSImage, suggestedName: String) -> URL? {
         guard
             let tiff = image.tiffRepresentation,
             let bitmap = NSBitmapImageRep(data: tiff),
@@ -55,12 +58,12 @@ enum TempFileStore {
         return savePNG(data: png, suggestedName: suggestedName)
     }
 
-    static func owns(_ url: URL) -> Bool {
+    func owns(_ url: URL) -> Bool {
         guard let original = createdImages[url.path] else { return false }
         return ImageIdentity(url.path) == original
     }
 
-    static func cleanup(_ urls: [URL]) {
+    func cleanup(_ urls: [URL]) {
         for url in urls {
             let path = url.path
             guard let original = createdImages.removeValue(forKey: path),

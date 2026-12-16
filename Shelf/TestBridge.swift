@@ -1,93 +1,46 @@
 import AppKit
-import Foundation
-
-enum ShelfTestCommand: String {
-    case toggle
-    case show
-    case hide
-    case clear
-    case add
-    case remove
-    case setMode
-    case status
-}
 
 final class TestBridge {
-    static let supportDirectory: URL = {
-        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Shelf", isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
-    }()
-
-    static let commandURL = supportDirectory.appendingPathComponent("command.json")
-    static let statusURL = supportDirectory.appendingPathComponent("status.json")
-
     private weak var controller: ShelfController?
-    private var isPolling = false
+    private let mailbox: ShelfMailbox
 
-    init(controller: ShelfController) {
+    init?(controller: ShelfController) {
+        guard let mailbox = try? ShelfMailbox() else { return nil }
+        self.mailbox = mailbox
         self.controller = controller
-        startPollingCommands()
-    }
-
-    private func startPollingCommands() {
-        if !FileManager.default.fileExists(atPath: Self.commandURL.path) {
-            FileManager.default.createFile(atPath: Self.commandURL.path, contents: Data())
-        }
         schedulePoll()
     }
 
     private func schedulePoll() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            guard let self else { return }
-            self.consumeCommandFile()
+            guard let self, let controller = self.controller else { return }
+            do {
+                try self.mailbox.receive { try self.perform($0, on: controller) }
+            } catch {
+                NSLog("Shelf automation failed: %@", error.localizedDescription)
+            }
             self.schedulePoll()
         }
     }
 
-    private func consumeCommandFile() {
-        guard let controller else { return }
-        guard let data = try? Data(contentsOf: Self.commandURL), !data.isEmpty else { return }
-        guard
-            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let actionRaw = object["action"] as? String,
-            let action = ShelfTestCommand(rawValue: actionRaw)
-        else {
-            return
-        }
-
+    private func perform(_ action: ShelfCommand, on controller: ShelfController) throws -> Data {
         switch action {
-        case .toggle:
-            controller.toggleNearCursor()
-        case .show:
-            controller.showNearCursor()
-        case .hide:
-            controller.hide()
-        case .clear:
-            controller.clear()
-        case .add:
-            let paths = object["paths"] as? [String] ?? []
-            let urls = paths.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
-            controller.add(urls: urls)
-        case .remove:
-            let paths = Set((object["paths"] as? [String] ?? []).map { ($0 as NSString).expandingTildeInPath })
-            let items = controller.items.filter { paths.contains($0.url.path) }
-            controller.remove(items: items)
-        case .setMode:
-            if let modeRaw = object["mode"] as? String, let mode = TransferMode(rawValue: modeRaw) {
-                ShelfSettings.transferMode = mode
-            }
-        case .status:
-            writeStatus(for: controller)
+        case .toggle: controller.toggleNearCursor()
+        case .show: controller.showNearCursor()
+        case .hide: controller.hide()
+        case .clear: controller.clear()
+        case .add(let paths):
+            controller.add(urls: paths.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) })
+        case .remove(let paths):
+            let paths = Set(paths.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL.path })
+            controller.remove(items: controller.items.filter { paths.contains($0.url.path) })
+        case .setMode(let mode): ShelfSettings.transferMode = mode
+        case .status: return try status(for: controller)
         }
-
-        writeStatus(for: controller)
-
-        try? Data().write(to: Self.commandURL)
+        return Data("ok".utf8)
     }
 
-    private func writeStatus(for controller: ShelfController) {
+    private func status(for controller: ShelfController) throws -> Data {
         let payload: [String: Any] = [
             "panelVisible": controller.isPanelVisible,
             "panelFrame": "\(controller.panelFrame)",
@@ -102,10 +55,6 @@ final class TestBridge {
             "timestamp": ISO8601DateFormatter().string(from: Date())
         ]
 
-        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted]) else {
-            return
-        }
-
-        try? data.write(to: Self.statusURL, options: .atomic)
+        return try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted])
     }
 }

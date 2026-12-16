@@ -21,13 +21,13 @@ enum PasteboardReader {
 
     private static func imageURLs(from pasteboard: NSPasteboard) -> [URL] {
         if let png = pasteboard.data(forType: .png),
-           let url = TempFileStore.savePNG(data: png, suggestedName: "web-image") {
+           let url = TempFileStore.shared.savePNG(data: png, suggestedName: "web-image") {
             return [url]
         }
 
         if let tiff = pasteboard.data(forType: .tiff),
            let image = NSImage(data: tiff),
-           let url = TempFileStore.saveImage(image, suggestedName: "web-image") {
+           let url = TempFileStore.shared.saveImage(image, suggestedName: "web-image") {
             return [url]
         }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-enum TransferMode: String {
+enum TransferMode: String, Codable {
     case move
     case copy
 }

@@ -27,7 +27,7 @@ cp "$ROOT/Shelf/Info.resolved.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Shelf.icns" "$APP/Contents/Resources/Shelf.icns"
 codesign --force --deep --sign - "$APP"
 
-swiftc -o "$ROOT/build/shelfctl" "$ROOT/shelfctl.swift"
+swiftc -o "$ROOT/build/shelfctl" "$ROOT/shelfctl.swift" "$ROOT/Shelf/Automation.swift" "$ROOT/Shelf/ShelfSettings.swift"
 swiftc -o "$ROOT/build/windowcount" "$ROOT/windowcount.swift"
 
 INSTALL_DEST="/Applications/Shelf.app"

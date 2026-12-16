@@ -3,7 +3,7 @@ import Foundation
 struct ShelfItem: Identifiable, Equatable {
     let id: UUID
     let url: URL
-    var isTemporary: Bool { TempFileStore.owns(url) }
+    var isTemporary: Bool { TempFileStore.shared.owns(url) }
 
     init(url: URL) {
         self.id = UUID()

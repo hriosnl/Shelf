@@ -34,11 +34,13 @@ To test temporary image cleanup in an isolated folder without opening Shelf, run
 bash Tests/cleanup.sh
 ```
 
-The integration tests control the installed app, clear staged items and change the transfer mode. Run them with an empty shelf.
+Run the full suite with the command below. It builds a disposable AppKit host and a matching `shelfctl`, opens a temporary panel and uses isolated files and preferences. It leaves the installed app and its staged items alone.
 
 ```bash
 ./test.sh
 ```
+
+For automation outside the tests, use the `build/shelfctl` built alongside the running app. Each invocation waits up to four seconds for its own reply. A timeout exits with an error. Check status before repeating a command that may already have started.
 
 ## Usage
 
@@ -56,7 +58,7 @@ The integration tests control the installed app, clear staged items and change t
 
 - `Shelf/` — Swift source
 - `build.sh` — build and install script
-- `test.sh` — integration tests via `shelfctl`
+- `test.sh` and `Tests/` — isolated cleanup, drag, staging and automation checks
 - `shelfctl.swift` — test/automation bridge
 
 ## License
