@@ -6,17 +6,23 @@ enum TransferMode: String, Codable {
 }
 
 enum ShelfSettings {
+    private static let shakeKey = "shakeToSummon"
+    private static let autoClearKey = "autoClear"
+    private static let transferModeKey = "transferMode"
+
+    private static func enabledByDefault(_ key: String) -> Bool {
+        UserDefaults.standard.object(forKey: key) as? Bool ?? true
+    }
+
     static var shakeToSummon: Bool {
-        get { UserDefaults.standard.object(forKey: "shakeToSummon") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "shakeToSummon") }
+        get { enabledByDefault(shakeKey) }
+        set { UserDefaults.standard.set(newValue, forKey: shakeKey) }
     }
 
     static var autoClear: Bool {
-        get { UserDefaults.standard.object(forKey: "autoClear") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "autoClear") }
+        get { enabledByDefault(autoClearKey) }
+        set { UserDefaults.standard.set(newValue, forKey: autoClearKey) }
     }
-
-    private static let transferModeKey = "transferMode"
 
     static var transferMode: TransferMode {
         get {

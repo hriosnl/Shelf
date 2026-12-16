@@ -424,6 +424,10 @@ final class ShelfScrollView: NSScrollView {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if !isReceivingDrag {
+            isReceivingDrag = true
+            controller?.beginTransfer()
+        }
         highlight(true)
         return PasteboardReader.acceptedDragOperations(for: sender.draggingPasteboard)
     }
@@ -438,6 +442,9 @@ final class ShelfScrollView: NSScrollView {
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
         highlight(false)
+        guard isReceivingDrag else { return }
+        isReceivingDrag = false
+        controller?.endTransfer()
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
@@ -448,13 +455,6 @@ final class ShelfScrollView: NSScrollView {
     }
 
     private func highlight(_ on: Bool) {
-        guard isReceivingDrag != on else { return }
-        isReceivingDrag = on
-        if on {
-            controller?.beginTransfer()
-        } else {
-            controller?.endTransfer()
-        }
         contentView.wantsLayer = true
         contentView.layer?.cornerRadius = 10
         contentView.layer?.backgroundColor = on

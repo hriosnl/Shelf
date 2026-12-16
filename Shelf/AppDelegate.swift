@@ -48,14 +48,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ShelfControllerDelegat
             button.image = NSImage(systemSymbolName: "tray.and.arrow.down.fill", accessibilityDescription: "Shelf")
             button.imagePosition = .imageLeading
             button.image?.isTemplate = true
-            button.action = #selector(toggleShelfFromMenuBar)
+            button.action = #selector(toggleShelf)
             button.target = self
         }
 
         let menu = NSMenu()
         menu.delegate = self
 
-        let toggleItem = NSMenuItem(title: "Toggle Shelf", action: #selector(toggleShelfFromMenuBar), keyEquivalent: "")
+        let toggleItem = NSMenuItem(title: "Toggle Shelf", action: #selector(toggleShelf), keyEquivalent: "")
         toggleItem.target = self
         menu.addItem(toggleItem)
         menu.addItem(.separator())
@@ -112,7 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ShelfControllerDelegat
 
     private func configureTriggers() {
         hotkeyManager.register { [weak self] in
-            self?.toggleShelfFromMenuBar()
+            self?.toggleShelf()
         }
 
         shakeDetector.onShake = { [weak self] in
@@ -135,7 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ShelfControllerDelegat
         _ = AXIsProcessTrustedWithOptions(options)
     }
 
-    @objc private func toggleShelfFromMenuBar() {
+    @objc private func toggleShelf() {
         shelfController.toggleNearCursor()
         if shelfController.isPanelVisible { requestAccessibilityIfNeeded() }
     }

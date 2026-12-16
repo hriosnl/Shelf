@@ -117,7 +117,7 @@ final class ShelfController: NSObject {
         checkExpiration()
     }
 
-    @objc private func checkExpiration() {
+    @objc private func checkExpiration(_ notification: Notification? = nil) {
         guard let deadline else { return }
         expiration?.cancel()
         guard canExpire else { return cancelExpiration() }

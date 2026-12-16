@@ -88,7 +88,7 @@ controller.clear()
 
 var now = ContinuousClock.now
 let timed = ShelfController(now: { now })
-func advance(_ seconds: Int) {
+func advanceAndWake(_ seconds: Int) {
     now += .seconds(seconds)
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: NSWorkspace.shared)
 }
@@ -99,49 +99,49 @@ timed.add(urls: [duplicate, other, image, replacement])
 try files.moveItem(at: replacement, to: work.appendingPathComponent("saved.png"))
 try Data("replacement".utf8).write(to: replacement, options: .withoutOverwriting)
 timed.toggleNearCursor()
-advance(90)
+advanceAndWake(90)
 timed.showNearCursor()
-advance(120)
+advanceAndWake(120)
 check(timed.items.count == 4, "reopening cancels shelf expiration")
 timed.hide()
-advance(119)
+advanceAndWake(119)
 check(timed.items.count == 4, "hiding again starts a full two minutes")
-advance(1)
+advanceAndWake(1)
 check(timed.items.isEmpty && !files.fileExists(atPath: image.path), "expiration on wake clears the shelf and its temporary image")
 check(files.fileExists(atPath: duplicate.path) && files.fileExists(atPath: sameName.path)
       && (try? Data(contentsOf: replacement)) == Data("replacement".utf8), "expiration preserves originals, folders and replacement files")
 
 timed.add(urls: [duplicate])
 timed.hide()
-advance(115)
+advanceAndWake(115)
 let interrupted = timed.beginDrag()!
-advance(60)
+advanceAndWake(60)
 check(timed.items.count == 1, "an outgoing drag prevents expiration")
 timed.finishDrag(interrupted, operation: [])
-advance(119)
+advanceAndWake(119)
 check(timed.items.count == 1, "ending the drag restarts two full minutes")
-advance(1)
+advanceAndWake(1)
 check(timed.items.isEmpty, "the hidden shelf expires after the drag")
 
 timed.add(urls: [duplicate])
 timed.hide()
-advance(115)
+advanceAndWake(115)
 let picker = timed.beginShare()!
 let service = NSSharingService(title: "Test", image: NSImage(), alternateImage: nil) {}
 let sharing = picker.delegate!.sharingServicePicker!(picker, delegateFor: service)!
 picker.delegate!.sharingServicePicker!(picker, didChoose: service)
 let overlapping = timed.beginDrag()!
 timed.finishDrag(overlapping, operation: .copy)
-advance(240)
+advanceAndWake(240)
 check(timed.items.count == 1, "an ongoing share outlasts an overlapping drag")
 sharing.sharingService!(service, didShareItems: [duplicate])
-advance(119)
+advanceAndWake(119)
 check(timed.items.count == 1, "a completed share restarts the full countdown")
 let cancelled = timed.beginShare()!
 cancelled.delegate!.sharingServicePicker!(cancelled, didChoose: nil)
-advance(119)
+advanceAndWake(119)
 check(timed.items.count == 1, "dismissing the share picker resets the countdown")
-advance(1)
+advanceAndWake(1)
 check(timed.items.isEmpty, "the hidden shelf expires after sharing ends")
 
 final class TestLoginItem: LoginItem {
@@ -161,7 +161,7 @@ timed.hide()
 check(button.title == "3", "Copy and hiding preserve the menu bar count")
 timed.remove(item: timed.items[0])
 check(button.title == "2", "removing a staged item updates the menu bar count")
-advance(120)
+advanceAndWake(120)
 check(button.title.isEmpty, "expiration leaves only the menu bar icon")
 
 func toggle(_ title: String, in menu: NSMenu) {
@@ -173,25 +173,26 @@ let autoClear = "Auto-Clear Shelf (2 min)"
 check(menu.item(withTitle: autoClear)?.state == .on, "Auto-Clear defaults to on")
 timed.add(urls: [duplicate])
 timed.toggleNearCursor()
-advance(119)
+advanceAndWake(119)
 toggle(autoClear, in: menu)
-advance(600)
+advanceAndWake(600)
 check(menu.item(withTitle: autoClear)?.state == .off && timed.items.count == 1, "turning off Auto-Clear cancels expiration")
 let shake = "Shake to Summon"
 check(menu.item(withTitle: shake)?.state == .on, "Shake to Summon defaults to on")
 toggle(shake, in: menu)
 let reopened = AppDelegate(loginItem: loginItem)
 reopened.configureMenuBar()
-check(reopened.statusItem.menu?.item(withTitle: shake)?.state == .off && !ShakeDetector().isEnabled,
+let reopenedMenu = reopened.statusItem.menu!
+check(reopenedMenu.item(withTitle: shake)?.state == .off && !ShakeDetector().isEnabled,
       "Shake to Summon stays off in the menu and detector across launches")
 toggle("Toggle Shelf", in: menu)
 check(timed.isPanelVisible, "Toggle Shelf works with shake disabled")
 toggle("Toggle Shelf", in: menu)
-check(reopened.statusItem.menu?.item(withTitle: autoClear)?.state == .off, "Auto-Clear stays off across launches")
+check(reopenedMenu.item(withTitle: autoClear)?.state == .off, "Auto-Clear stays off across launches")
 toggle(autoClear, in: menu)
-advance(119)
+advanceAndWake(119)
 check(timed.items.count == 1, "turning on Auto-Clear starts a full countdown")
-advance(1)
+advanceAndWake(1)
 check(timed.items.isEmpty, "Auto-Clear works after re-enabling")
 
 let login = "Launch at Login"
@@ -206,3 +207,40 @@ check(menu.item(withTitle: login)?.state == .on, "opening the menu reflects macO
 loginItem.status = .requiresApproval
 menu.delegate!.menuWillOpen!(menu)
 check(menu.item(withTitle: login)?.state == .off && loginItem.status == .requiresApproval, "system revocation is respected")
+
+final class IncomingDrag: NSObject, NSDraggingInfo {
+    let draggingPasteboard = drop
+    var draggingDestinationWindow: NSWindow? { nil }
+    let draggingSourceOperationMask: NSDragOperation = .copy
+    let draggingLocation = NSPoint.zero
+    let draggedImageLocation = NSPoint.zero
+    var draggedImage: NSImage? { nil }
+    var draggingSource: Any? { nil }
+    let draggingSequenceNumber = 1
+    var draggingFormation: NSDraggingFormation = .none
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    let springLoadingHighlight: NSSpringLoadingHighlight = .none
+    func resetSpringLoading() {}
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
+                                searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+                                using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+}
+
+let incoming = IncomingDrag()
+let target = ShelfScrollView(frame: .zero)
+target.controller = timed
+timed.add(urls: [duplicate])
+_ = target.draggingEntered(incoming)
+target.draggingExited(incoming)
+_ = target.draggingEntered(incoming)
+target.draggingExited(incoming)
+timed.hide()
+advanceAndWake(121)
+check(timed.items.count == 1, "leaving the drop area does not end an incoming drag")
+target.draggingEnded(incoming)
+advanceAndWake(119)
+check(timed.items.count == 1, "a drag ending elsewhere starts a full countdown")
+advanceAndWake(1)
+check(timed.items.isEmpty, "re-entering the drop area does not hold the shelf open after release")
