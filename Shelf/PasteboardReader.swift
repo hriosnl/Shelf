@@ -3,32 +3,20 @@ import UniformTypeIdentifiers
 
 enum PasteboardReader {
     static func urls(from pasteboard: NSPasteboard) -> [URL] {
-        var urls: [URL] = []
-        var seen = Set<String>()
-
-        func append(_ url: URL) {
-            let key = url.standardizedFileURL.path
-            guard seen.insert(key).inserted else { return }
-            urls.append(url.standardizedFileURL)
-        }
-
         let options: [NSPasteboard.ReadingOptionKey: Any] = [
             .urlReadingFileURLsOnly: true
         ]
 
-        if let fileURLs = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] {
-            fileURLs.forEach(append)
+        if let fileURLs = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL],
+           !fileURLs.isEmpty {
+            return fileURLs
         }
 
-        if urls.isEmpty, let plainURL = pasteboard.string(forType: .URL), let url = URL(string: plainURL), url.isFileURL {
-            append(url)
+        if let plainURL = pasteboard.string(forType: .URL), let url = URL(string: plainURL), url.isFileURL {
+            return [url]
         }
 
-        if urls.isEmpty {
-            urls.append(contentsOf: imageURLs(from: pasteboard))
-        }
-
-        return urls
+        return imageURLs(from: pasteboard)
     }
 
     private static func imageURLs(from pasteboard: NSPasteboard) -> [URL] {

@@ -82,11 +82,14 @@ final class ShelfController {
     }
 
     func add(urls: [URL]) {
-        let existingPaths = Set(items.map { $0.url.standardizedFileURL.path })
-        let newItems = urls
-            .map(\.standardizedFileURL)
-            .filter { existingPaths.contains($0.path) == false }
-            .map { ShelfItem(url: $0) }
+        var seen = Set(items.map { $0.url.path })
+        var newItems: [ShelfItem] = []
+        for url in urls {
+            let file = url.standardizedFileURL
+            if seen.insert(file.path).inserted {
+                newItems.append(ShelfItem(url: file))
+            }
+        }
 
         guard !newItems.isEmpty else { return }
 
