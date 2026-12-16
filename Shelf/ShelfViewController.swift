@@ -17,7 +17,7 @@ final class ShelfViewController: NSViewController, NSDraggingSource {
     private let closeButton = NSButton()
     private let transferModeToggle = TransferModeToggle()
     private var itemViews: [ShelfItemView] = []
-    private var draggedItems: [ShelfItem] = []
+    private var activeDrag: ShelfDrag?
     private var itemsWidthConstraint: NSLayoutConstraint?
 
     var shareAnchorView: NSView { shareButton }
@@ -213,15 +213,13 @@ final class ShelfViewController: NSViewController, NSDraggingSource {
     }
 
     private func beginDraggingAllItems(from sourceView: ShelfItemView, event: NSEvent) {
-        guard let controller, !controller.items.isEmpty, sourceView.window != nil else { return }
-
-        draggedItems = controller.items
-        let urls = draggedItems.map(\.url)
+        guard activeDrag == nil, sourceView.window != nil, let drag = controller?.beginDrag() else { return }
+        activeDrag = drag
 
         let dragFrame = dragFrame(for: sourceView, event: event, in: view)
         let dragImage = sourceView.dragImage
 
-        let draggingItems: [NSDraggingItem] = urls.enumerated().map { index, url in
+        let draggingItems: [NSDraggingItem] = drag.urls.enumerated().map { index, url in
             let draggingItem = NSDraggingItem(pasteboardWriter: url as NSURL)
             draggingItem.setDraggingFrame(dragFrame, contents: index == 0 ? dragImage : nil)
             return draggingItem
@@ -267,31 +265,16 @@ final class ShelfViewController: NSViewController, NSDraggingSource {
         }
     }
 
-    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
-        setDragVisualState(active: true)
-    }
-
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        switch ShelfSettings.transferMode {
-        case .move:
-            return [.move, .copy]
-        case .copy:
-            return .copy
-        }
+        activeDrag?.allowedOperations ?? []
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        defer {
-            setDragVisualState(active: false)
-            NSCursor.pop()
-            draggedItems.removeAll()
-        }
-
-        guard operation != [], !draggedItems.isEmpty else { return }
-
-        if ShelfSettings.transferMode == .move, operation == .move {
-            controller?.remove(items: draggedItems, hideWhenEmpty: false)
-        }
+        guard let drag = activeDrag else { return }
+        activeDrag = nil
+        setDragVisualState(active: false)
+        NSCursor.pop()
+        controller?.finishDrag(drag, operation: operation)
     }
 
     private func configureFooterButton(_ button: NSButton, title: String, symbol: String, action: Selector) {

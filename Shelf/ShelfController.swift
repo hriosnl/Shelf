@@ -1,5 +1,13 @@
 import AppKit
 
+struct ShelfDrag {
+    fileprivate let items: [ShelfItem]
+    fileprivate let mode: TransferMode
+
+    var urls: [URL] { items.map(\.url) }
+    var allowedOperations: NSDragOperation { mode == .move ? [.move, .copy] : .copy }
+}
+
 protocol ShelfControllerDelegate: AnyObject {
     func shelfItemsDidChange()
 }
@@ -89,6 +97,16 @@ final class ShelfController {
         if !panel.isVisible {
             showNearCursor()
         }
+    }
+
+    func beginDrag() -> ShelfDrag? {
+        guard !items.isEmpty else { return nil }
+        return ShelfDrag(items: items, mode: ShelfSettings.transferMode)
+    }
+
+    func finishDrag(_ drag: ShelfDrag, operation: NSDragOperation) {
+        guard drag.mode == .move, operation == .move else { return }
+        remove(items: drag.items, hideWhenEmpty: false)
     }
 
     func remove(item: ShelfItem, hideWhenEmpty: Bool = true) {

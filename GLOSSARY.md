@@ -12,3 +12,7 @@ A file, folder or image currently on the shelf. Removing a staged item leaves th
 
 An image Shelf created for a drop that supplied image data without a file. Only that original image belongs to Shelf for the current session.
 _Avoid_ `temporary file` for anything supplied by the user.
+
+**Outgoing drag**
+
+The **staged items** and transfer mode captured when a user starts dragging from the shelf. Changes to the shelf or mode during the drag apply to future drags.
