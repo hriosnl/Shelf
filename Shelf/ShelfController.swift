@@ -78,10 +78,7 @@ final class ShelfController {
         let newItems = urls
             .map(\.standardizedFileURL)
             .filter { existingPaths.contains($0.path) == false }
-            .map { url in
-                let isTemporary = url.path.hasPrefix(TempFileStore.directory.path)
-                return ShelfItem(url: url, isTemporary: isTemporary)
-            }
+            .map { ShelfItem(url: $0) }
 
         guard !newItems.isEmpty else { return }
 
@@ -102,8 +99,8 @@ final class ShelfController {
         guard !removedItems.isEmpty else { return }
 
         let removedIDs = Set(removedItems.map(\.id))
-        let temporaryURLs = removedItems.filter(\.isTemporary).map(\.url)
-        TempFileStore.cleanup(temporaryURLs)
+        let stagedURLs = items.compactMap { removedIDs.contains($0.id) ? $0.url : nil }
+        TempFileStore.cleanup(stagedURLs)
         items.removeAll { removedIDs.contains($0.id) }
         delegate?.shelfItemsDidChange()
         shelfViewController.reload(items: items)
@@ -114,11 +111,7 @@ final class ShelfController {
     }
 
     func clear() {
-        let temporaryURLs = items.filter(\.isTemporary).map(\.url)
-        TempFileStore.cleanup(temporaryURLs)
-        items.removeAll()
-        delegate?.shelfItemsDidChange()
-        shelfViewController.reload(items: items)
+        remove(items: items, hideWhenEmpty: false)
     }
 
     private func positionNearCursor() {

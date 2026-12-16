@@ -1,7 +1,25 @@
 import AppKit
 
 enum TempFileStore {
-    static let directory: URL = {
+    // A drag can move an image away and leave a different file at its old path.
+    private struct ImageIdentity: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let changeSeconds: time_t
+        let changeNanoseconds: Int
+
+        init?(_ path: String) {
+            var info = stat()
+            guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+            device = info.st_dev
+            inode = info.st_ino
+            changeSeconds = info.st_ctimespec.tv_sec
+            changeNanoseconds = info.st_ctimespec.tv_nsec
+        }
+    }
+
+    private static var createdImages: [String: ImageIdentity] = [:]
+    private static let directory: URL = {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("Shelf", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -13,10 +31,12 @@ enum TempFileStore {
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
         let fileName = "\(sanitized)-\(UUID().uuidString.prefix(8)).png"
-        let url = directory.appendingPathComponent(fileName)
+        let url = directory.appendingPathComponent(fileName).standardizedFileURL
 
         do {
-            try data.write(to: url, options: .atomic)
+            try data.write(to: url, options: .withoutOverwriting)
+            guard let identity = ImageIdentity(url.path) else { return nil }
+            createdImages[url.path] = identity
             return url
         } catch {
             return nil
@@ -35,10 +55,18 @@ enum TempFileStore {
         return savePNG(data: png, suggestedName: suggestedName)
     }
 
+    static func owns(_ url: URL) -> Bool {
+        guard let original = createdImages[url.path] else { return false }
+        return ImageIdentity(url.path) == original
+    }
+
     static func cleanup(_ urls: [URL]) {
-        let root = directory.path
-        for url in urls where url.path.hasPrefix(root) {
-            try? FileManager.default.removeItem(at: url)
+        for url in urls {
+            let path = url.path
+            guard let original = createdImages.removeValue(forKey: path),
+                  ImageIdentity(path) == original else { continue }
+            // Never recursively remove a directory, even if the path changes again.
+            unlink(path)
         }
     }
 }

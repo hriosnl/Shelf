@@ -3,12 +3,11 @@ import Foundation
 struct ShelfItem: Identifiable, Equatable {
     let id: UUID
     let url: URL
-    let isTemporary: Bool
+    var isTemporary: Bool { TempFileStore.owns(url) }
 
-    init(url: URL, isTemporary: Bool = false) {
+    init(url: URL) {
         self.id = UUID()
         self.url = url
-        self.isTemporary = isTemporary
     }
 
     var displayName: String {

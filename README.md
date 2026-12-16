@@ -28,7 +28,13 @@ Inspired by [Dropover](https://dropoverapp.com/) — a handy drag-and-drop holdi
 
 This compiles Shelf, signs it locally, and installs to `/Applications/Shelf.app`.
 
-To run integration tests:
+To test temporary image cleanup in an isolated folder without opening Shelf, run
+
+```bash
+bash Tests/cleanup.sh
+```
+
+The integration tests control the installed app, clear staged items and change the transfer mode. Run them with an empty shelf.
 
 ```bash
 ./test.sh
