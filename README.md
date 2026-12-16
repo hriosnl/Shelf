@@ -7,7 +7,9 @@ Inspired by [Dropover](https://dropoverapp.com/) — a handy drag-and-drop holdi
 ## Features
 
 - **Toggle the shelf** with **Ctrl+Option+S** or from the menu bar
-- **Shake to summon** while dragging files in Finder (requires Input Monitoring / Accessibility)
+- **Shake to Summon** while dragging files in Finder. Shelf remembers your choice across launches.
+- **Launch at Login** starts Shelf quietly in the menu bar. Turn it on from the Shelf menu. The checkmark follows macOS System Settings.
+- The menu bar icon shows the **staged item count** whenever the shelf is nonempty.
 - **Stage multiple files and folders** with thumbnails
 - **Drag from any item** to move the whole set together
 - **Copy or Move** mode toggle
@@ -50,9 +52,17 @@ For automation outside the tests, use the `build/shelfctl` built alongside the r
 4. Choose **Copy** or **Move**, then drag items out to your destination.
 5. Hover a card to see the full filename in a tooltip.
 
+### Auto-Clear Shelf (2 min)
+
+By default, hiding the shelf for two minutes clears its staged items. Sleep counts. Reopening cancels the countdown. When a drag or share finishes, a hidden shelf gets a fresh two minutes.
+
+**Save any temporary web images you want to keep before hiding the shelf.** Auto-Clear deletes temporary images Shelf created from image data. Your original files and folders stay where they are.
+
+Turn off Auto-Clear in the menu bar to cancel the countdown. Shelf remembers this setting. Turning it back on gives a hidden, idle shelf another two minutes.
+
 ## Permissions
 
-- **Input Monitoring / Accessibility** — used for the global hotkey and shake-to-summon while dragging files.
+- With Shake to Summon enabled, Shelf checks Accessibility permission when you first open the panel with the shortcut or menu. Enabling Shake to Summon also checks permission. Shelf skips the prompt at login.
 
 ## Project layout
 

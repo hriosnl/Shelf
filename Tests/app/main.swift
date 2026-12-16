@@ -1,8 +1,11 @@
 import AppKit
+import ServiceManagement
 
 // Run the real panel without launching AppDelegate, global shortcuts or the installed app.
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
+UserDefaults.standard.removeObject(forKey: "autoClear")
+UserDefaults.standard.removeObject(forKey: "shakeToSummon")
 let controller = ShelfController()
 let files = FileManager.default
 let work = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).standardizedFileURL
@@ -82,3 +85,124 @@ check(drop.writeObjects([duplicate, sameName, duplicate] as [NSURL]), "prepare a
 controller.add(urls: PasteboardReader.urls(from: drop))
 check(controller.items.map(\.url) == [duplicate, sameName], "pasteboard drops follow the same path rule")
 controller.clear()
+
+var now = ContinuousClock.now
+let timed = ShelfController(now: { now })
+func advance(_ seconds: Int) {
+    now += .seconds(seconds)
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: NSWorkspace.shared)
+}
+
+let image = TempFileStore.shared.savePNG(data: Data("image".utf8), suggestedName: "test")!
+let replacement = TempFileStore.shared.savePNG(data: Data("original".utf8), suggestedName: "test")!
+timed.add(urls: [duplicate, other, image, replacement])
+try files.moveItem(at: replacement, to: work.appendingPathComponent("saved.png"))
+try Data("replacement".utf8).write(to: replacement, options: .withoutOverwriting)
+timed.toggleNearCursor()
+advance(90)
+timed.showNearCursor()
+advance(120)
+check(timed.items.count == 4, "reopening cancels shelf expiration")
+timed.hide()
+advance(119)
+check(timed.items.count == 4, "hiding again starts a full two minutes")
+advance(1)
+check(timed.items.isEmpty && !files.fileExists(atPath: image.path), "expiration on wake clears the shelf and its temporary image")
+check(files.fileExists(atPath: duplicate.path) && files.fileExists(atPath: sameName.path)
+      && (try? Data(contentsOf: replacement)) == Data("replacement".utf8), "expiration preserves originals, folders and replacement files")
+
+timed.add(urls: [duplicate])
+timed.hide()
+advance(115)
+let interrupted = timed.beginDrag()!
+advance(60)
+check(timed.items.count == 1, "an outgoing drag prevents expiration")
+timed.finishDrag(interrupted, operation: [])
+advance(119)
+check(timed.items.count == 1, "ending the drag restarts two full minutes")
+advance(1)
+check(timed.items.isEmpty, "the hidden shelf expires after the drag")
+
+timed.add(urls: [duplicate])
+timed.hide()
+advance(115)
+let picker = timed.beginShare()!
+let service = NSSharingService(title: "Test", image: NSImage(), alternateImage: nil) {}
+let sharing = picker.delegate!.sharingServicePicker!(picker, delegateFor: service)!
+picker.delegate!.sharingServicePicker!(picker, didChoose: service)
+let overlapping = timed.beginDrag()!
+timed.finishDrag(overlapping, operation: .copy)
+advance(240)
+check(timed.items.count == 1, "an ongoing share outlasts an overlapping drag")
+sharing.sharingService!(service, didShareItems: [duplicate])
+advance(119)
+check(timed.items.count == 1, "a completed share restarts the full countdown")
+let cancelled = timed.beginShare()!
+cancelled.delegate!.sharingServicePicker!(cancelled, didChoose: nil)
+advance(119)
+check(timed.items.count == 1, "dismissing the share picker resets the countdown")
+advance(1)
+check(timed.items.isEmpty, "the hidden shelf expires after sharing ends")
+
+final class TestLoginItem: LoginItem {
+    var status: SMAppService.Status = .notRegistered
+    func register() { status = .enabled }
+    func unregister() { status = .notRegistered }
+}
+let loginItem = TestLoginItem()
+let delegate = AppDelegate(shelfController: timed, loginItem: loginItem)
+delegate.configureMenuBar()
+let button = delegate.statusItem.button!
+let menu = delegate.statusItem.menu!
+check(button.title.isEmpty, "empty shelf has no menu bar count")
+timed.add(urls: [duplicate, sameName, other])
+timed.finishDrag(timed.beginDrag()!, operation: .copy)
+timed.hide()
+check(button.title == "3", "Copy and hiding preserve the menu bar count")
+timed.remove(item: timed.items[0])
+check(button.title == "2", "removing a staged item updates the menu bar count")
+advance(120)
+check(button.title.isEmpty, "expiration leaves only the menu bar icon")
+
+func toggle(_ title: String, in menu: NSMenu) {
+    let index = menu.indexOfItem(withTitle: title)
+    check(index >= 0, "menu includes \(title)")
+    menu.performActionForItem(at: index)
+}
+let autoClear = "Auto-Clear Shelf (2 min)"
+check(menu.item(withTitle: autoClear)?.state == .on, "Auto-Clear defaults to on")
+timed.add(urls: [duplicate])
+timed.toggleNearCursor()
+advance(119)
+toggle(autoClear, in: menu)
+advance(600)
+check(menu.item(withTitle: autoClear)?.state == .off && timed.items.count == 1, "turning off Auto-Clear cancels expiration")
+let shake = "Shake to Summon"
+check(menu.item(withTitle: shake)?.state == .on, "Shake to Summon defaults to on")
+toggle(shake, in: menu)
+let reopened = AppDelegate(loginItem: loginItem)
+reopened.configureMenuBar()
+check(reopened.statusItem.menu?.item(withTitle: shake)?.state == .off && !ShakeDetector().isEnabled,
+      "Shake to Summon stays off in the menu and detector across launches")
+toggle("Toggle Shelf", in: menu)
+check(timed.isPanelVisible, "Toggle Shelf works with shake disabled")
+toggle("Toggle Shelf", in: menu)
+check(reopened.statusItem.menu?.item(withTitle: autoClear)?.state == .off, "Auto-Clear stays off across launches")
+toggle(autoClear, in: menu)
+advance(119)
+check(timed.items.count == 1, "turning on Auto-Clear starts a full countdown")
+advance(1)
+check(timed.items.isEmpty, "Auto-Clear works after re-enabling")
+
+let login = "Launch at Login"
+check(menu.item(withTitle: login)?.state == .off && loginItem.status == .notRegistered, "launch at login starts off")
+toggle(login, in: menu)
+check(loginItem.status == .enabled && menu.item(withTitle: login)?.state == .on, "opting in registers the login item")
+toggle(login, in: menu)
+check(loginItem.status == .notRegistered && menu.item(withTitle: login)?.state == .off, "opting out unregisters it")
+loginItem.status = .enabled
+menu.delegate!.menuWillOpen!(menu)
+check(menu.item(withTitle: login)?.state == .on, "opening the menu reflects macOS login item status")
+loginItem.status = .requiresApproval
+menu.delegate!.menuWillOpen!(menu)
+check(menu.item(withTitle: login)?.state == .off && loginItem.status == .requiresApproval, "system revocation is respected")

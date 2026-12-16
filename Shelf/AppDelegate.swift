@@ -1,18 +1,34 @@
 import AppKit
+import ServiceManagement
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let shelfController = ShelfController()
+protocol LoginItem {
+    var status: SMAppService.Status { get }
+    func register() throws
+    func unregister() throws
+}
+
+extension SMAppService: LoginItem {}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, ShelfControllerDelegate, NSMenuDelegate {
+    private let shelfController: ShelfController
+    private let loginItem: LoginItem
+    private let loginToggle = NSMenuItem(title: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
+    private var requestedAccessibility = false
     private let hotkeyManager = HotkeyManager()
     private let shakeDetector = ShakeDetector()
     private var testBridge: TestBridge?
-    private var statusItem: NSStatusItem?
+    let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+
+    init(shelfController: ShelfController = ShelfController(), loginItem: LoginItem = SMAppService.mainApp) {
+        self.shelfController = shelfController
+        self.loginItem = loginItem
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         testBridge = TestBridge(controller: shelfController)
         configureMenuBar()
         configureTriggers()
-        requestInputMonitoringIfNeeded()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -20,27 +36,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shakeDetector.stop()
     }
 
-    private func configureMenuBar() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    func shelfItemsDidChange() {
+        let count = shelfController.items.count
+        statusItem.button?.title = count == 0 ? "" : String(count)
+    }
 
-        if let button = statusItem?.button {
+    func configureMenuBar() {
+        shelfController.delegate = self
+        shelfItemsDidChange()
+        if let button = statusItem.button {
             button.image = NSImage(systemSymbolName: "tray.and.arrow.down.fill", accessibilityDescription: "Shelf")
+            button.imagePosition = .imageLeading
             button.image?.isTemplate = true
             button.action = #selector(toggleShelfFromMenuBar)
             button.target = self
         }
 
         let menu = NSMenu()
+        menu.delegate = self
 
         let toggleItem = NSMenuItem(title: "Toggle Shelf", action: #selector(toggleShelfFromMenuBar), keyEquivalent: "")
         toggleItem.target = self
         menu.addItem(toggleItem)
+        menu.addItem(.separator())
 
         let shakeItem = NSMenuItem(title: "Shake to Summon", action: #selector(toggleShake), keyEquivalent: "")
         shakeItem.target = self
         shakeItem.state = shakeDetector.isEnabled ? .on : .off
         shakeItem.tag = 100
         menu.addItem(shakeItem)
+
+        let autoClear = NSMenuItem(title: "Auto-Clear Shelf (2 min)", action: #selector(toggleAutoClear), keyEquivalent: "")
+        autoClear.target = self
+        autoClear.state = shelfController.autoClearEnabled ? .on : .off
+        menu.addItem(autoClear)
+
+        loginToggle.target = self
+        menu.addItem(loginToggle)
+        refreshLoginState()
 
         let transferMenu = NSMenu()
         let moveItem = NSMenuItem(title: "Move Items", action: #selector(setTransferModeMove), keyEquivalent: "")
@@ -56,7 +89,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let transferParent = NSMenuItem(title: "Transfer Mode", action: nil, keyEquivalent: "")
         transferParent.submenu = transferMenu
         menu.addItem(transferParent)
-        updateTransferModeMenuState()
 
         menu.addItem(.separator())
 
@@ -74,12 +106,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitItem.target = self
         menu.addItem(quitItem)
 
-        statusItem?.menu = menu
+        statusItem.menu = menu
+        updateTransferModeMenuState()
     }
 
     private func configureTriggers() {
         hotkeyManager.register { [weak self] in
-            self?.shelfController.toggleNearCursor()
+            self?.toggleShelfFromMenuBar()
         }
 
         shakeDetector.onShake = { [weak self] in
@@ -95,18 +128,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    private func requestInputMonitoringIfNeeded() {
+    private func requestAccessibilityIfNeeded() {
+        guard shakeDetector.isEnabled, !requestedAccessibility else { return }
+        requestedAccessibility = true
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
     }
 
     @objc private func toggleShelfFromMenuBar() {
         shelfController.toggleNearCursor()
+        if shelfController.isPanelVisible { requestAccessibilityIfNeeded() }
     }
 
     @objc private func toggleShake(_ sender: NSMenuItem) {
         shakeDetector.isEnabled.toggle()
         sender.state = shakeDetector.isEnabled ? .on : .off
+        requestAccessibilityIfNeeded()
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        refreshLoginState()
+    }
+
+    private func refreshLoginState() {
+        loginToggle.state = loginItem.status == .enabled ? .on : .off
+    }
+
+    @objc private func toggleLogin() {
+        defer { refreshLoginState() }
+        do {
+            switch loginItem.status {
+            case .enabled:
+                try loginItem.unregister()
+            case .requiresApproval:
+                SMAppService.openSystemSettingsLoginItems()
+            default:
+                try loginItem.register()
+                if loginItem.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+            }
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
+    @objc private func toggleAutoClear(_ sender: NSMenuItem) {
+        shelfController.autoClearEnabled.toggle()
+        sender.state = shelfController.autoClearEnabled ? .on : .off
     }
 
     @objc private func setTransferModeMove(_ sender: NSMenuItem) {
@@ -124,7 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateTransferModeMenuState() {
-        guard let menu = statusItem?.menu else { return }
+        guard let menu = statusItem.menu else { return }
         guard let transferMenu = menu.items.first(where: { $0.title == "Transfer Mode" })?.submenu else { return }
 
         let isMove = ShelfSettings.transferMode == .move
@@ -137,15 +204,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func shareShelf() {
-        let urls = shelfController.items.map(\.url)
-        guard !urls.isEmpty else { return }
-
-        let picker = NSSharingServicePicker(items: urls)
-        picker.show(
-            relativeTo: shelfController.shareAnchorView.bounds,
-            of: shelfController.shareAnchorView,
-            preferredEdge: .maxY
-        )
+        guard let button = statusItem.button else { return }
+        shelfController.beginShare()?.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 
     @objc private func quit() {

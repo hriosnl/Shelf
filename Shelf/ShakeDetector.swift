@@ -7,7 +7,16 @@ final class ShakeDetector {
     }
 
     var onShake: (() -> Void)?
-    var isEnabled = true
+    var isEnabled = ShelfSettings.shakeToSummon {
+        didSet {
+            ShelfSettings.shakeToSummon = isEnabled
+            if isEnabled {
+                start()
+            } else {
+                stop()
+            }
+        }
+    }
 
     private var dragMonitor: Any?
     private var samples: [Sample] = []
@@ -20,7 +29,7 @@ final class ShakeDetector {
     private let minDistance: CGFloat = 28
 
     func start() {
-        guard dragMonitor == nil else { return }
+        guard isEnabled, dragMonitor == nil else { return }
 
         dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
             self?.handle(event: event)
@@ -68,7 +77,8 @@ final class ShakeDetector {
             lastShakeAt = now
             samples.removeAll()
             DispatchQueue.main.async { [weak self] in
-                self?.onShake?()
+                guard let self, self.isEnabled else { return }
+                self.onShake?()
             }
         }
     }

@@ -12,7 +12,7 @@ protocol ShelfControllerDelegate: AnyObject {
     func shelfItemsDidChange()
 }
 
-final class ShelfController {
+final class ShelfController: NSObject {
     weak var delegate: ShelfControllerDelegate?
 
     private(set) var items: [ShelfItem] = []
@@ -20,14 +20,38 @@ final class ShelfController {
     private let shelfViewController: ShelfViewController
     private var escapeMonitor: Any?
 
-    init() {
-        shelfViewController = ShelfViewController()
-        panel = ShelfPanel(contentViewController: shelfViewController)
-        shelfViewController.controller = self
+    private let now: () -> ContinuousClock.Instant
+    private var deadline: ContinuousClock.Instant?
+    private var expiration: Task<Void, Never>?
+    private var activeTransfers = 0
+    var autoClearEnabled = ShelfSettings.autoClear {
+        didSet {
+            ShelfSettings.autoClear = autoClearEnabled
+            if autoClearEnabled {
+                startExpiration()
+            } else {
+                cancelExpiration()
+            }
+        }
     }
 
-    var shareAnchorView: NSView {
-        shelfViewController.shareAnchorView
+    init(now: @escaping () -> ContinuousClock.Instant = { .now }) {
+        self.now = now
+        shelfViewController = ShelfViewController()
+        panel = ShelfPanel(contentViewController: shelfViewController)
+        super.init()
+        shelfViewController.controller = self
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(checkExpiration), name: NSWorkspace.didWakeNotification, object: nil
+        )
+    }
+
+    func beginShare() -> NSSharingServicePicker? {
+        guard !items.isEmpty else { return nil }
+        beginTransfer()
+        let picker = NSSharingServicePicker(items: items.map(\.url))
+        picker.delegate = self
+        return picker
     }
 
     var panelFrame: NSRect {
@@ -40,13 +64,14 @@ final class ShelfController {
 
     func toggleNearCursor() {
         if isPanelVisible {
-            panel.orderOut(nil)
+            hide()
         } else {
             showNearCursor()
         }
     }
 
     func showNearCursor() {
+        cancelExpiration()
         if shelfViewController.view.window == nil {
             panel.contentViewController = shelfViewController
         }
@@ -60,8 +85,52 @@ final class ShelfController {
     }
 
     func hide() {
+        guard isPanelVisible else { return }
         panel.orderOut(nil)
         removeEscapeMonitor()
+        startExpiration()
+    }
+
+    private func cancelExpiration() {
+        expiration?.cancel()
+        expiration = nil
+        deadline = nil
+    }
+
+    func beginTransfer() {
+        activeTransfers += 1
+        cancelExpiration()
+    }
+
+    func endTransfer() {
+        activeTransfers -= 1
+        startExpiration()
+    }
+
+    private var canExpire: Bool {
+        autoClearEnabled && activeTransfers == 0 && !items.isEmpty && !isPanelVisible
+    }
+
+    private func startExpiration() {
+        guard canExpire else { return }
+        deadline = now() + .seconds(120)
+        checkExpiration()
+    }
+
+    @objc private func checkExpiration() {
+        guard let deadline else { return }
+        expiration?.cancel()
+        guard canExpire else { return cancelExpiration() }
+        if now() >= deadline {
+            clear()
+            return
+        }
+        expiration = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(until: deadline, clock: .continuous)
+                self?.checkExpiration()
+            } catch { /* Countdown cancelled. */ }
+        }
     }
 
     private func installEscapeMonitor() {
@@ -104,10 +173,12 @@ final class ShelfController {
 
     func beginDrag() -> ShelfDrag? {
         guard !items.isEmpty else { return nil }
+        beginTransfer()
         return ShelfDrag(items: items, mode: ShelfSettings.transferMode)
     }
 
     func finishDrag(_ drag: ShelfDrag, operation: NSDragOperation) {
+        defer { endTransfer() }
         guard drag.mode == .move, operation == .move else { return }
         remove(items: drag.items, hideWhenEmpty: false)
     }
@@ -123,6 +194,7 @@ final class ShelfController {
         let stagedURLs = items.compactMap { removedIDs.contains($0.id) ? $0.url : nil }
         TempFileStore.shared.cleanup(stagedURLs)
         items.removeAll { removedIDs.contains($0.id) }
+        if items.isEmpty { cancelExpiration() }
         delegate?.shelfItemsDidChange()
         shelfViewController.reload(items: items)
 
@@ -150,5 +222,23 @@ final class ShelfController {
         origin.y = max(screenFrame.minY + 12, min(origin.y, screenFrame.maxY - frame.height - 12))
 
         panel.setFrameOrigin(origin)
+    }
+}
+
+extension ShelfController: NSSharingServicePickerDelegate, NSSharingServiceDelegate {
+    func sharingServicePicker(_ picker: NSSharingServicePicker, delegateFor service: NSSharingService) -> NSSharingServiceDelegate? {
+        self
+    }
+
+    func sharingServicePicker(_ picker: NSSharingServicePicker, didChoose service: NSSharingService?) {
+        if service == nil { endTransfer() }
+    }
+
+    func sharingService(_ service: NSSharingService, didShareItems items: [Any]) {
+        endTransfer()
+    }
+
+    func sharingService(_ service: NSSharingService, didFailToShareItems items: [Any], error: Error) {
+        endTransfer()
     }
 }

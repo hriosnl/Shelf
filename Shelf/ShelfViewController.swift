@@ -20,8 +20,6 @@ final class ShelfViewController: NSViewController, NSDraggingSource {
     private var activeDrag: ShelfDrag?
     private var itemsWidthConstraint: NSLayoutConstraint?
 
-    var shareAnchorView: NSView { shareButton }
-
     override func loadView() {
         view = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 188))
     }
@@ -296,19 +294,7 @@ final class ShelfViewController: NSViewController, NSDraggingSource {
     }
 
     @objc private func shareItems(_ sender: NSButton) {
-        guard let controller else { return }
-        let urls = controller.items.map(\.url)
-        guard !urls.isEmpty else { return }
-
-        let picker = NSSharingServicePicker(items: urls)
-        picker.delegate = self
-        picker.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY)
-    }
-}
-
-extension ShelfViewController: NSSharingServicePickerDelegate {
-    func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, delegateFor sharingService: NSSharingService) -> NSSharingServiceDelegate? {
-        nil
+        controller?.beginShare()?.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY)
     }
 }
 
@@ -328,6 +314,7 @@ final class ShelfScrollView: NSScrollView {
     weak var controller: ShelfController?
     private weak var activeItemView: ShelfItemView?
     private var isForwardingMouseEvent = false
+    private var isReceivingDrag = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -449,6 +436,10 @@ final class ShelfScrollView: NSScrollView {
         highlight(false)
     }
 
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        highlight(false)
+    }
+
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         highlight(false)
         let urls = PasteboardReader.urls(from: sender.draggingPasteboard)
@@ -457,6 +448,13 @@ final class ShelfScrollView: NSScrollView {
     }
 
     private func highlight(_ on: Bool) {
+        guard isReceivingDrag != on else { return }
+        isReceivingDrag = on
+        if on {
+            controller?.beginTransfer()
+        } else {
+            controller?.endTransfer()
+        }
         contentView.wantsLayer = true
         contentView.layer?.cornerRadius = 10
         contentView.layer?.backgroundColor = on
