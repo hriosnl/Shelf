@@ -8,6 +8,7 @@ Inspired by [Dropover](https://dropoverapp.com/) — a handy drag-and-drop holdi
 
 - **Toggle the shelf** with **Ctrl+Option+S** or from the menu bar
 - **Shake to Summon** while dragging files in Finder. Shelf remembers your choice across launches.
+- **Shake Sensitivity** sets how far you need to move. Choose High for smaller shakes, Medium for the default, or Low if Shelf opens too easily.
 - **Launch at Login** starts Shelf quietly in the menu bar. Turn it on from the Shelf menu. The checkmark follows macOS System Settings.
 - The menu bar icon shows the **staged item count** whenever the shelf is nonempty.
 - **Stage multiple files and folders** with thumbnails

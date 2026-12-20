@@ -66,6 +66,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ShelfControllerDelegat
         shakeItem.tag = 100
         menu.addItem(shakeItem)
 
+        let sensitivityMenu = NSMenu()
+        for level in ShakeSensitivity.allCases {
+            let item = NSMenuItem(title: level.rawValue.capitalized, action: #selector(setShakeSensitivity), keyEquivalent: "")
+            item.target = self
+            item.representedObject = level
+            item.state = shakeDetector.sensitivity == level ? .on : .off
+            sensitivityMenu.addItem(item)
+        }
+        let sensitivityItem = NSMenuItem(title: "Shake Sensitivity", action: nil, keyEquivalent: "")
+        sensitivityItem.submenu = sensitivityMenu
+        menu.addItem(sensitivityItem)
+
         let autoClear = NSMenuItem(title: "Auto-Clear Shelf (2 min)", action: #selector(toggleAutoClear), keyEquivalent: "")
         autoClear.target = self
         autoClear.state = shelfController.autoClearEnabled ? .on : .off
@@ -144,6 +156,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ShelfControllerDelegat
         shakeDetector.isEnabled.toggle()
         sender.state = shakeDetector.isEnabled ? .on : .off
         requestAccessibilityIfNeeded()
+    }
+
+    @objc private func setShakeSensitivity(_ sender: NSMenuItem) {
+        guard let level = sender.representedObject as? ShakeSensitivity else { return }
+        shakeDetector.sensitivity = level
+        for item in sender.menu?.items ?? [] {
+            item.state = item === sender ? .on : .off
+        }
     }
 
     func menuWillOpen(_ menu: NSMenu) {

@@ -7,6 +7,13 @@ final class ShakeDetector {
     }
 
     var onShake: (() -> Void)?
+    var sensitivity = ShelfSettings.shakeSensitivity {
+        didSet {
+            ShelfSettings.shakeSensitivity = sensitivity
+            samples.removeAll()
+        }
+    }
+
     var isEnabled = ShelfSettings.shakeToSummon {
         didSet {
             ShelfSettings.shakeToSummon = isEnabled
@@ -23,10 +30,9 @@ final class ShakeDetector {
     private var lastShakeAt: CFTimeInterval = 0
     private var isButtonDown = false
 
-    private let windowDuration: CFTimeInterval = 0.55
+    private let windowDuration: CFTimeInterval = 0.7
     private let cooldown: CFTimeInterval = 0.45
     private let minReversals = 2
-    private let minDistance: CGFloat = 28
 
     func start() {
         guard isEnabled, dragMonitor == nil else { return }
@@ -54,10 +60,16 @@ final class ShakeDetector {
         case .leftMouseDragged:
             guard isButtonDown else { return }
             guard isDraggingFilesOnPasteboard() else {
-                resetTracking()
+                // Finder may populate the drag pasteboard after the first mouse movement.
+                samples.removeAll()
                 return
             }
-            trackShake(at: NSEvent.mouseLocation)
+            if trackShake(at: NSEvent.mouseLocation, time: CACurrentMediaTime()) {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isEnabled else { return }
+                    self.onShake?()
+                }
+            }
         case .leftMouseUp:
             resetTracking()
         default:
@@ -65,22 +77,15 @@ final class ShakeDetector {
         }
     }
 
-    private func trackShake(at screenPoint: NSPoint) {
-        let now = CACurrentMediaTime()
+    func trackShake(at screenPoint: NSPoint, time now: CFTimeInterval) -> Bool {
         samples.append(Sample(time: now, point: screenPoint))
         samples.removeAll { now - $0.time > windowDuration }
 
-        guard samples.count >= 3 else { return }
-        guard now - lastShakeAt > cooldown else { return }
-
-        if detectShake() {
-            lastShakeAt = now
-            samples.removeAll()
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.isEnabled else { return }
-                self.onShake?()
-            }
-        }
+        guard samples.count >= 4, now - lastShakeAt > cooldown,
+              detectShake(along: \.x) || detectShake(along: \.y) else { return false }
+        lastShakeAt = now
+        samples.removeAll()
+        return true
     }
 
     private func resetTracking() {
@@ -130,36 +135,22 @@ final class ShakeDetector {
         return fileTypes.contains(type.rawValue)
     }
 
-    private func detectShake() -> Bool {
+    private func detectShake(along axis: KeyPath<NSPoint, CGFloat>) -> Bool {
+        var extreme = samples[0].point[keyPath: axis]
+        var direction: CGFloat = 0
         var reversals = 0
-        var totalDistance: CGFloat = 0
-
-        for index in 1..<samples.count {
-            let previous = samples[index - 1]
-            let current = samples[index]
-            let delta = NSPoint(
-                x: current.point.x - previous.point.x,
-                y: current.point.y - previous.point.y
-            )
-            totalDistance += hypot(delta.x, delta.y)
-
-            guard index >= 2 else { continue }
-
-            let older = samples[index - 2]
-            let priorDelta = NSPoint(
-                x: previous.point.x - older.point.x,
-                y: previous.point.y - older.point.y
-            )
-
-            if abs(priorDelta.x) > 1.5, abs(delta.x) > 1.5, (priorDelta.x * delta.x) < 0 {
-                reversals += 1
-            }
-
-            if abs(priorDelta.y) > 1.5, abs(delta.y) > 1.5, (priorDelta.y * delta.y) < 0 {
-                reversals += 1
+        for sample in samples.dropFirst() {
+            let position = sample.point[keyPath: axis]
+            let delta = position - extreme
+            if delta * direction > 0 {
+                extreme = position
+            } else if abs(delta) >= sensitivity.minStroke {
+                if direction != 0 { reversals += 1 }
+                if reversals >= minReversals { return true }
+                direction = delta > 0 ? 1 : -1
+                extreme = position
             }
         }
-
-        return reversals >= minReversals && totalDistance >= minDistance
+        return false
     }
 }

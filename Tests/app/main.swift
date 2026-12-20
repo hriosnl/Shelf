@@ -6,6 +6,7 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 UserDefaults.standard.removeObject(forKey: "autoClear")
 UserDefaults.standard.removeObject(forKey: "shakeToSummon")
+UserDefaults.standard.removeObject(forKey: "shakeSensitivity")
 let controller = ShelfController()
 let files = FileManager.default
 let work = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).standardizedFileURL
@@ -31,6 +32,20 @@ func check(_ passed: Bool, _ message: String) {
     }
     print("PASS: \(message)")
 }
+
+func recognizesShake(_ offsets: [CGFloat], step: Double = 0.02, vertical: Bool = false) -> Bool {
+    let detector = ShakeDetector()
+    return offsets.enumerated().contains { index, offset in
+        let point = vertical ? NSPoint(x: 0, y: offset) : NSPoint(x: offset, y: 0)
+        return detector.trackShake(at: point, time: 1 + Double(index) * step)
+    }
+}
+
+check(recognizesShake([0, 3, 6, 7, 7, 6, 3, 0, 0, 1, 4, 6]), "a small shake registers through pauses at the turns")
+check(recognizesShake([0, 7, 0, 7], step: 0.21, vertical: true), "a gentle vertical shake registers")
+check(!recognizesShake([0, 25, 50, 40, 20]), "a single course correction is not a shake")
+check(!recognizesShake([0, 40, 38, 41, 39, 42]), "small pointer jitter after a long drag is ignored")
+check(!recognizesShake([0, 20, 0, 20], step: 0.3), "slow changes in direction are ignored")
 
 controller.add(urls: batch)
 ShelfSettings.transferMode = .move
@@ -179,10 +194,22 @@ advanceAndWake(600)
 check(menu.item(withTitle: autoClear)?.state == .off && timed.items.count == 1, "turning off Auto-Clear cancels expiration")
 let shake = "Shake to Summon"
 check(menu.item(withTitle: shake)?.state == .on, "Shake to Summon defaults to on")
+let sensitivity = "Shake Sensitivity"
+guard let levels = menu.item(withTitle: sensitivity)?.submenu else { fatalError("Missing Shake Sensitivity menu") }
+check(levels.items.filter { $0.state == .on }.map(\.title) == ["Medium"] && !recognizesShake([0, 4, 0, 4]),
+      "Medium keeps the existing sensitivity by default")
+toggle("Low", in: levels)
+check(!recognizesShake([0, 7, 0, 7]) && recognizesShake([0, 12, 0, 12]), "Low requires a larger shake")
+toggle("High", in: levels)
+check(levels.items.filter { $0.state == .on }.map(\.title) == ["High"] && recognizesShake([0, 4, 0, 4]),
+      "High recognizes smaller shakes and replaces the previous checkmark")
+check(!recognizesShake([0, 2, 0, 2, 0, 2]), "High still ignores tiny movements")
 toggle(shake, in: menu)
 let reopened = AppDelegate(loginItem: loginItem)
 reopened.configureMenuBar()
 let reopenedMenu = reopened.statusItem.menu!
+check(reopenedMenu.item(withTitle: sensitivity)?.submenu?.item(withTitle: "High")?.state == .on,
+      "sensitivity survives relaunch even with Shake to Summon turned off")
 check(reopenedMenu.item(withTitle: shake)?.state == .off && !ShakeDetector().isEnabled,
       "Shake to Summon stays off in the menu and detector across launches")
 toggle("Toggle Shelf", in: menu)

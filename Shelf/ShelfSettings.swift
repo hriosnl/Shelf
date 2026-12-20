@@ -5,8 +5,21 @@ enum TransferMode: String, Codable {
     case copy
 }
 
+enum ShakeSensitivity: String, CaseIterable {
+    case low, medium, high
+
+    var minStroke: CGFloat {
+        switch self {
+        case .low: return 10
+        case .medium: return 6
+        case .high: return 4
+        }
+    }
+}
+
 enum ShelfSettings {
     private static let shakeKey = "shakeToSummon"
+    private static let sensitivityKey = "shakeSensitivity"
     private static let autoClearKey = "autoClear"
     private static let transferModeKey = "transferMode"
 
@@ -17,6 +30,11 @@ enum ShelfSettings {
     static var shakeToSummon: Bool {
         get { enabledByDefault(shakeKey) }
         set { UserDefaults.standard.set(newValue, forKey: shakeKey) }
+    }
+
+    static var shakeSensitivity: ShakeSensitivity {
+        get { UserDefaults.standard.string(forKey: sensitivityKey).flatMap(ShakeSensitivity.init(rawValue:)) ?? .medium }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: sensitivityKey) }
     }
 
     static var autoClear: Bool {
