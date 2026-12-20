@@ -1,9 +1,11 @@
 import AppKit
 
 final class ShelfPanel: NSPanel {
+    static let initialSize = NSSize(width: 300, height: 206)
+
     init(contentViewController: NSViewController) {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 300, height: 188),
+            contentRect: NSRect(origin: .zero, size: Self.initialSize),
             styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView, .utilityWindow],
             backing: .buffered,
             defer: false

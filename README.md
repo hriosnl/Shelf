@@ -51,7 +51,7 @@ For automation outside the tests, use the `build/shelfctl` built alongside the r
 2. Press **Ctrl+Option+S** or shake files while dragging in Finder.
 3. Drop files onto the shelf, or add them while dragging elsewhere.
 4. Choose **Copy** or **Move**, then drag items out to your destination.
-5. Hover a card to see the full filename in a tooltip.
+5. Each card shows its file or folder name below the thumbnail. Long names shorten in the middle. Hover over the card to see the full name.
 
 ### Auto-Clear Shelf (2 min)
 

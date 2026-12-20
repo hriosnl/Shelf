@@ -21,7 +21,7 @@ final class ShelfViewController: NSViewController, NSDraggingSource {
     private var itemsWidthConstraint: NSLayoutConstraint?
 
     override func loadView() {
-        view = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 188))
+        view = NSView(frame: NSRect(origin: .zero, size: ShelfPanel.initialSize))
     }
 
     override func viewDidLoad() {
@@ -163,7 +163,7 @@ final class ShelfViewController: NSViewController, NSDraggingSource {
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
             scrollView.topAnchor.constraint(equalTo: headerDragView.bottomAnchor, constant: 6),
-            scrollView.heightAnchor.constraint(equalToConstant: 78),
+            scrollView.heightAnchor.constraint(equalToConstant: 96),
 
             itemsContainer.heightAnchor.constraint(equalTo: scrollView.heightAnchor)
         ])
@@ -470,8 +470,7 @@ final class ShelfRemoveButton: NSButton {
 }
 
 final class ShelfItemRowView: NSView {
-    static let cardWidth: CGFloat = 72
-    static let rowWidth: CGFloat = 72
+    static let rowWidth: CGFloat = 80
 
     let cardView: ShelfItemView
     private let removeButton = ShelfRemoveButton()
@@ -571,15 +570,25 @@ final class ShelfItemView: NSView {
         thumbnailView.imageScaling = .scaleProportionallyUpOrDown
         thumbnailView.translatesAutoresizingMaskIntoConstraints = false
 
+        let nameLabel = PassThroughLabel(labelWithString: item.displayName)
+        nameLabel.font = .systemFont(ofSize: 11)
+        nameLabel.alignment = .center
+        nameLabel.maximumNumberOfLines = 1
+        nameLabel.lineBreakMode = .byTruncatingMiddle
+        nameLabel.translatesAutoresizingMaskIntoConstraints = false
+
         addSubview(thumbnailView)
+        addSubview(nameLabel)
 
         NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: ShelfItemRowView.cardWidth),
-
             thumbnailView.centerXAnchor.constraint(equalTo: centerXAnchor),
-            thumbnailView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            thumbnailView.topAnchor.constraint(equalTo: topAnchor, constant: 3),
             thumbnailView.widthAnchor.constraint(equalToConstant: 52),
-            thumbnailView.heightAnchor.constraint(equalToConstant: 52)
+            thumbnailView.heightAnchor.constraint(equalToConstant: 52),
+
+            nameLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3),
+            nameLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -3),
+            nameLabel.topAnchor.constraint(equalTo: thumbnailView.bottomAnchor, constant: 2)
         ])
     }
 
