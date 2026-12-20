@@ -41,11 +41,11 @@ func recognizesShake(_ offsets: [CGFloat], step: Double = 0.02, vertical: Bool =
     }
 }
 
-check(recognizesShake([0, 3, 6, 7, 7, 6, 3, 0, 0, 1, 4, 6]), "a small shake registers through pauses at the turns")
-check(recognizesShake([0, 7, 0, 7], step: 0.21, vertical: true), "a gentle vertical shake registers")
-check(!recognizesShake([0, 25, 50, 40, 20]), "a single course correction is not a shake")
-check(!recognizesShake([0, 40, 38, 41, 39, 42]), "small pointer jitter after a long drag is ignored")
-check(!recognizesShake([0, 20, 0, 20], step: 0.3), "slow changes in direction are ignored")
+check(recognizesShake([0, 25, 49, 50, 50, 49, 25, 0, 0, 1, 25, 50]), "a shake registers through pauses at the turns")
+check(recognizesShake([0, 50, 0, 50], step: 0.21, vertical: true), "a vertical shake registers")
+check(!recognizesShake([0, 50, 100, 80, 40]), "a single course correction is not a shake")
+check(!recognizesShake([0, 100, 98, 101, 99, 102]), "small pointer jitter after a long drag is ignored")
+check(!recognizesShake([0, 50, 0, 50], step: 0.3), "slow changes in direction are ignored")
 
 controller.add(urls: batch)
 ShelfSettings.transferMode = .move
@@ -196,14 +196,14 @@ let shake = "Shake to Summon"
 check(menu.item(withTitle: shake)?.state == .on, "Shake to Summon defaults to on")
 let sensitivity = "Shake Sensitivity"
 guard let levels = menu.item(withTitle: sensitivity)?.submenu else { fatalError("Missing Shake Sensitivity menu") }
-check(levels.items.filter { $0.state == .on }.map(\.title) == ["Medium"] && !recognizesShake([0, 4, 0, 4]),
-      "Medium keeps the existing sensitivity by default")
+check(levels.items.filter { $0.state == .on }.map(\.title) == ["Medium"] && !recognizesShake([0, 49, 0, 49]),
+      "Medium defaults to a 50-point stroke")
 toggle("Low", in: levels)
-check(!recognizesShake([0, 7, 0, 7]) && recognizesShake([0, 12, 0, 12]), "Low requires a larger shake")
+check(!recognizesShake([0, 120, 110, 120, 110, 120]), "Low ignores a small jiggle during a long drag")
+check(!recognizesShake([0, 79, 0, 79]) && recognizesShake([0, 80, 0, 80]), "Low requires an 80-point stroke")
 toggle("High", in: levels)
-check(levels.items.filter { $0.state == .on }.map(\.title) == ["High"] && recognizesShake([0, 4, 0, 4]),
-      "High recognizes smaller shakes and replaces the previous checkmark")
-check(!recognizesShake([0, 2, 0, 2, 0, 2]), "High still ignores tiny movements")
+check(levels.items.filter { $0.state == .on }.map(\.title) == ["High"], "High replaces the previous checkmark")
+check(!recognizesShake([0, 19, 0, 19]) && recognizesShake([0, 20, 0, 20]), "High requires a 20-point stroke")
 toggle(shake, in: menu)
 let reopened = AppDelegate(loginItem: loginItem)
 reopened.configureMenuBar()

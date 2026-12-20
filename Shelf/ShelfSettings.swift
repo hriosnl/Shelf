@@ -10,9 +10,9 @@ enum ShakeSensitivity: String, CaseIterable {
 
     var minStroke: CGFloat {
         switch self {
-        case .low: return 10
-        case .medium: return 6
-        case .high: return 4
+        case .low: return 80
+        case .medium: return 50
+        case .high: return 20
         }
     }
 }
