@@ -47,6 +47,55 @@ check(!recognizesShake([0, 50, 100, 80, 40]), "a single course correction is not
 check(!recognizesShake([0, 100, 98, 101, 99, 102]), "small pointer jitter after a long drag is ignored")
 check(!recognizesShake([0, 50, 0, 50], step: 0.3), "slow changes in direction are ignored")
 
+let dragBoard = NSPasteboard.withUniqueName()
+defer { dragBoard.releaseGlobally() }
+let detector = ShakeDetector()
+var summons = 0
+detector.onShake = { summons += 1 }
+var mouseTime = 1.0
+func mouse(_ type: NSEvent.EventType, x: CGFloat = 0) {
+    detector.handle(type, at: NSPoint(x: x, y: 0), time: mouseTime, pasteboard: dragBoard)
+    mouseTime += 0.05
+}
+func shakePointer() {
+    for x: CGFloat in [0, 100, 0, 100] { mouse(.leftMouseDragged, x: x) }
+    mouseTime += 1
+}
+
+mouse(.leftMouseDown)
+shakePointer()
+check(summons == 0, "holding and shaking over empty space does not summon Shelf")
+dragBoard.clearContents()
+check(dragBoard.writeObjects([first as NSURL]), "prepare a file drag after pointer movement")
+shakePointer()
+check(summons == 1, "a fresh file drag can summon Shelf")
+mouse(.leftMouseUp)
+mouse(.leftMouseDown)
+shakePointer()
+check(summons == 1, "a previous drag's file cannot trigger a new click and shake")
+dragBoard.clearContents()
+dragBoard.setString("https://example.com", forType: .URL)
+shakePointer()
+check(summons == 1, "dragging a web link does not summon Shelf")
+mouse(.leftMouseUp)
+mouse(.leftMouseDown)
+dragBoard.clearContents()
+check(dragBoard.writeObjects([work.appendingPathComponent("missing.txt") as NSURL]), "prepare a missing file URL")
+shakePointer()
+check(summons == 1, "a missing file does not summon Shelf")
+mouse(.leftMouseUp)
+mouse(.leftMouseDown)
+dragBoard.clearContents()
+check(dragBoard.writeObjects([work as NSURL]), "prepare a directory drag")
+shakePointer()
+check(summons == 2, "a fresh directory drag can summon Shelf")
+mouse(.leftMouseDragged, x: 0)
+mouse(.leftMouseDragged, x: 100)
+mouse(.leftMouseDragged, x: 0)
+mouse(.leftMouseUp)
+mouse(.leftMouseDragged, x: 100)
+check(summons == 2, "releasing the mouse cancels an unfinished shake")
+
 controller.add(urls: batch)
 ShelfSettings.transferMode = .move
 let move = controller.beginDrag()!

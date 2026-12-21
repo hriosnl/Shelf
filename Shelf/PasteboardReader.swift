@@ -3,6 +3,11 @@ import UniformTypeIdentifiers
 
 enum PasteboardReader {
     static func urls(from pasteboard: NSPasteboard) -> [URL] {
+        let files = fileURLs(from: pasteboard)
+        return files.isEmpty ? imageURLs(from: pasteboard) : files
+    }
+
+    static func fileURLs(from pasteboard: NSPasteboard) -> [URL] {
         let options: [NSPasteboard.ReadingOptionKey: Any] = [
             .urlReadingFileURLsOnly: true
         ]
@@ -16,7 +21,7 @@ enum PasteboardReader {
             return [url]
         }
 
-        return imageURLs(from: pasteboard)
+        return []
     }
 
     private static func imageURLs(from pasteboard: NSPasteboard) -> [URL] {

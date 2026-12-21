@@ -28,7 +28,8 @@ final class ShakeDetector {
     private var dragMonitor: Any?
     private var samples: [Sample] = []
     private var lastShakeAt: CFTimeInterval = 0
-    private var isButtonDown = false
+    private var pasteboardCountAtMouseDown: Int?
+    private var fileDragChangeCount: Int?
 
     private let windowDuration: CFTimeInterval = 0.7
     private let cooldown: CFTimeInterval = 0.45
@@ -37,8 +38,9 @@ final class ShakeDetector {
     func start() {
         guard isEnabled, dragMonitor == nil else { return }
 
+        let pasteboard = NSPasteboard(name: .drag)
         dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
-            self?.handle(event: event)
+            self?.handle(event.type, at: NSEvent.mouseLocation, time: CACurrentMediaTime(), pasteboard: pasteboard)
         }
     }
 
@@ -50,25 +52,27 @@ final class ShakeDetector {
         resetTracking()
     }
 
-    private func handle(event: NSEvent) {
+    func handle(_ type: NSEvent.EventType, at point: NSPoint, time: CFTimeInterval, pasteboard: NSPasteboard) {
         guard isEnabled else { return }
 
-        switch event.type {
+        switch type {
         case .leftMouseDown:
-            isButtonDown = true
-            samples.removeAll()
+            resetTracking()
+            pasteboardCountAtMouseDown = pasteboard.changeCount
         case .leftMouseDragged:
-            guard isButtonDown else { return }
-            guard isDraggingFilesOnPasteboard() else {
-                // Finder may populate the drag pasteboard after the first mouse movement.
+            // The drag pasteboard can still contain a file from an earlier mouse press.
+            guard let pasteboardCountAtMouseDown else { return }
+            let count = pasteboard.changeCount
+            guard count != pasteboardCountAtMouseDown else { return }
+            if count != fileDragChangeCount {
                 samples.removeAll()
-                return
+                guard pasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) else { return }
+                fileDragChangeCount = count
             }
-            if trackShake(at: NSEvent.mouseLocation, time: CACurrentMediaTime()) {
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.isEnabled else { return }
-                    self.onShake?()
-                }
+            guard trackShake(at: point, time: time) else { return }
+            let urls = PasteboardReader.fileURLs(from: pasteboard)
+            if urls.contains(where: { $0.isFileURL && FileManager.default.fileExists(atPath: $0.path) }) {
+                onShake?()
             }
         case .leftMouseUp:
             resetTracking()
@@ -89,50 +93,9 @@ final class ShakeDetector {
     }
 
     private func resetTracking() {
-        isButtonDown = false
+        pasteboardCountAtMouseDown = nil
+        fileDragChangeCount = nil
         samples.removeAll()
-    }
-
-    private func isDraggingFilesOnPasteboard() -> Bool {
-        let names: [NSPasteboard.Name] = [
-            .drag,
-            NSPasteboard.Name("Apple CFPasteboard drag"),
-            NSPasteboard.Name("com.apple.finder.copydrag"),
-            NSPasteboard.Name("com.apple.finder.move")
-        ]
-
-        for name in names {
-            let pasteboard = NSPasteboard(name: name)
-            guard let types = pasteboard.types, !types.isEmpty else { continue }
-
-            if types.contains(where: isFileType) {
-                return true
-            }
-
-            if let urls = pasteboard.readObjects(
-                forClasses: [NSURL.self],
-                options: [.urlReadingFileURLsOnly: true]
-            ) as? [URL], !urls.isEmpty {
-                return true
-            }
-
-            if let filenames = pasteboard.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String],
-               !filenames.isEmpty {
-                return true
-            }
-        }
-
-        return false
-    }
-
-    private func isFileType(_ type: NSPasteboard.PasteboardType) -> Bool {
-        let fileTypes: Set<String> = [
-            NSPasteboard.PasteboardType.fileURL.rawValue,
-            "NSFilenamesPboardType",
-            "public.file-url",
-            "public.url"
-        ]
-        return fileTypes.contains(type.rawValue)
     }
 
     private func detectShake(along axis: KeyPath<NSPoint, CGFloat>) -> Bool {
